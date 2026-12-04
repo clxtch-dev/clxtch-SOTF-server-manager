@@ -1,0 +1,128 @@
+// Copyright (c) 2026 clxtch.dev
+package main
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	directory := flag.String("data", "", "Data folder (defaults to the current user's local application data)")
+	open := flag.Bool("open", false, "Open the local dashboard after startup")
+	showVersion := flag.Bool("version", false, "Print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return nil
+	}
+	if *directory == "" {
+		base := os.Getenv("LOCALAPPDATA")
+		if base == "" {
+			var err error
+			base, err = os.UserConfigDir()
+			if err != nil {
+				return err
+			}
+		}
+		*directory = filepath.Join(base, "clxtch", "SOTF-Manager")
+	}
+	root, err := filepath.Abs(*directory)
+	if err != nil {
+		return err
+	}
+	// A fixed loopback port also prevents a second manager taking over the same game processes.
+	listener, err := net.Listen("tcp4", "127.0.0.1:47821")
+	if err != nil {
+		return fmt.Errorf("open the local dashboard on port 47821: %w", err)
+	}
+	defer listener.Close()
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	manager, err := loadManager(ctx, root)
+	if err != nil {
+		return err
+	}
+	pin, err := panelPassword(root)
+	if err != nil {
+		return err
+	}
+	session, err := randomHex(32)
+	if err != nil {
+		return err
+	}
+	host := listener.Addr().String()
+	origin := "http://" + host
+	panel := &panelAPI{manager: manager, host: host, origin: origin, password: pin, session: session}
+	server := &http.Server{
+		Handler: panel.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 3 * time.Minute,
+		IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
+	}
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	fmt.Printf("clxtch SOTF Server Manager %s\nDashboard  %s\nPassword   %s\nData       %s\nKeep this window open. Press Ctrl+C to stop the manager and its active servers.\n", version, origin, pin, root)
+	if *open && runtime.GOOS == "windows" {
+		cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", origin)
+		if cmd.Start() == nil {
+			go func() { _ = cmd.Wait() }()
+		}
+	}
+	select {
+	case <-ctx.Done():
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			cancel()
+			manager.shutdown()
+			return err
+		}
+	}
+	timeout, finish := context.WithTimeout(context.Background(), 8*time.Second)
+	defer finish()
+	if err := server.Shutdown(timeout); err != nil {
+		_ = server.Close()
+	}
+	manager.shutdown()
+	return nil
+}
+
+func panelPassword(root string) (string, error) {
+	file := filepath.Join(root, "panel-password.txt")
+	raw, err := os.ReadFile(file)
+	if err == nil {
+		value := strings.TrimSpace(string(raw))
+		if len(value) != 32 {
+			return "", errors.New("Invalid panel-password.txt. Delete it with the manager stopped to generate a new password.")
+		}
+		return value, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	pin, err := randomHex(16)
+	if err != nil {
+		return "", err
+	}
+	if err := writeAtomic(file, []byte(pin+"\n")); err != nil {
+		return "", err
+	}
+	return pin, nil
+}

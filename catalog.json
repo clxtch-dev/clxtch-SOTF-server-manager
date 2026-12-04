@@ -1,0 +1,79 @@
+[
+  {
+    "id": "MPAC",
+    "name": "Multiplayer Anti-Cheat",
+    "author": "MPAC",
+    "category": "Server tools",
+    "summary": "Moderation and base protection for dedicated servers.",
+    "players": "Host only",
+    "version": "1.0.6",
+    "source": "https://sotf-mods.com/mods/mpac/multiplayer-anti-cheat",
+    "sha256": "6fd7dd5c38603567237ee1e93522c1d2fc47c23088efe0ce097d7f7e50913f9b"
+  },
+  {
+    "id": "GoneFishing",
+    "name": "Gone Fishing",
+    "author": "ShokoCC",
+    "category": "Gameplay",
+    "summary": "Craft a rod and fish for catches and trophies across the island.",
+    "players": "Every player",
+    "version": "2.5.3",
+    "source": "https://sotf-mods.com/mods/shokocc/gone-fishing",
+    "sha256": "587437c2489f21b6c9ee6c569ad4db68fadc2c503b1fda7c41e05aa9ab720e55"
+  },
+  {
+    "id": "Joyride",
+    "name": "Joyride",
+    "author": "ShokoCC",
+    "category": "Vehicles",
+    "summary": "Drive and refuel the island's excavators and boats.",
+    "players": "Every player",
+    "version": "1.0.8",
+    "source": "https://sotf-mods.com/mods/shokocc/joyride",
+    "sha256": "fbac82d43d5a8ae4f60179c9ec15177efcfbc7e3b5b74a79117685943e61629d"
+  },
+  {
+    "id": "CryptidsOfTheForest",
+    "name": "Cryptids of the Forest",
+    "author": "ShokoCC",
+    "category": "Gameplay",
+    "summary": "Adds optional encounters with cryptid minibosses.",
+    "players": "Every player",
+    "version": "1.1.5",
+    "source": "https://sotf-mods.com/mods/shokocc/cryptids-of-the-forest",
+    "sha256": "589dfed657bed6266be8a8b408242aa3e60f3a53a4b50951956ac0cff6b481f3"
+  },
+  {
+    "id": "GardenBeds",
+    "name": "Garden Beds",
+    "author": "ShokoCC",
+    "category": "Building",
+    "summary": "Plant crops in tilled beds and add compost and greenhouse roofs.",
+    "players": "Every player",
+    "version": "2.1.0",
+    "source": "https://sotf-mods.com/mods/shokocc/garden-beds",
+    "sha256": "829fd79089d46a246ce05363e7cd2ed3b96ee6059c86363892ea74b29391cec3"
+  },
+  {
+    "id": "BringThePrinter",
+    "name": "Bring the Printer",
+    "author": "ShokoCC",
+    "category": "Building",
+    "summary": "Recover a 3D printer and rebuild it at your base.",
+    "players": "Every player",
+    "version": "1.4.7",
+    "source": "https://sotf-mods.com/mods/shokocc/bring-the-printer",
+    "sha256": "46d21b69424ea9ae9ba7541e6432f57f6b6ee7b8cbf97848460e6c444751d444"
+  },
+  {
+    "id": "Captives",
+    "name": "Captives",
+    "author": "ShokoCC",
+    "category": "Gameplay",
+    "summary": "Take and manage captives that can help around camp.",
+    "players": "Every player",
+    "version": "1.5.1",
+    "source": "https://sotf-mods.com/mods/shokocc/captives",
+    "sha256": "d298ef209a9e7ecaae1a41c75caca389cf2884929991aec2168cc9e2069a1d8a"
+  }
+]

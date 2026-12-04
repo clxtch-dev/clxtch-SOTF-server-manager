@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10231e">
+  <meta name="description" content="Local control panel for Sons of the Forest dedicated servers">
+  <title>clxtch · SOTF Server Manager</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="app"><p class="loading">Opening server manager…</p></div>
+  <noscript><p>This manager requires JavaScript in your browser.</p></noscript>
+  <template id="brand">
+    <a class="brand" href="#fleet" aria-label="SOTF Manager home">
+      <img src="/mark.svg" width="40" height="40" alt="">
+      <span><strong>SOTF Manager</strong><small>by clxtch.dev</small></span>
+    </a>
+  </template>
+  <template id="shell">
+    <div class="shell">
+      <aside id="rail" class="rail">
+        <div id="rail-brand"></div>
+        <nav aria-label="Workspace">
+          <a href="#fleet" data-nav="fleet"><span class="nav-icon grid-icon" aria-hidden="true"></span>Server fleet</a>
+          <a href="#catalog" data-nav="catalog"><span class="nav-icon box-icon" aria-hidden="true"></span>Mod browser</a>
+        </nav>
+        <div class="rail-list"><div class="rail-label">Instances</div><nav id="instance-nav" aria-label="Instances"></nav></div>
+        <footer><span><strong>Local workstation</strong><small id="build"></small></span><button type="button" class="rail-button" data-action="signout">Sign out</button></footer>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <div class="crumb"><button type="button" class="menu" data-action="menu" aria-controls="rail" aria-expanded="false" aria-label="Toggle navigation">☰</button><span id="crumb"></span></div>
+          <div class="top-actions"><span class="local"><i></i> Local panel</span><button type="button" class="button primary" data-action="create">New server</button></div>
+        </header>
+        <main id="main" tabindex="-1"><p class="loading">Loading workspace…</p></main>
+        <div id="message" class="toast" role="status" hidden></div>
+      </div>
+    </div>
+    <dialog id="create-dialog" aria-labelledby="create-heading">
+      <form id="create-form">
+        <div class="dialog-head"><div><h2 id="create-heading">Create a server</h2><p>Give this instance its own name and three UDP ports.</p></div><button type="button" class="button icon-button" data-action="close-create" aria-label="Close">×</button></div>
+        <label>Server name<input name="ServerName" required maxlength="80" placeholder="Pine Ridge"></label>
+        <div class="field-grid three">
+          <label>Game port<input name="GamePort" type="number" min="1024" max="65535" required value="8766"></label>
+          <label>Query port<input name="QueryPort" type="number" min="1024" max="65535" required value="27016"></label>
+          <label>BlobSync port<input name="BlobSyncPort" type="number" min="1024" max="65535" required value="9700"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="LanOnly" checked> LAN access only</label>
+        <p id="create-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions"><button type="submit" name="provision" value="no" class="button">Create only</button><button type="submit" name="provision" value="yes" class="button primary">Create, install &amp; start</button></div>
+      </form>
+    </dialog>
+  </template>
+</body>
+</html>
