@@ -1,6 +1,9 @@
 'use strict';
 const app = document.getElementById('app');
-const tabs = ['Overview', 'Console', 'Settings', 'Mods', 'Backups'];
+const tabs = ['Overview', 'Console', 'Settings', 'Mods', 'Backups', 'Activity'];
+const desktopKey = new URLSearchParams(location.hash.slice(1)).get('desktop');
+const isDesktop = Boolean(desktopKey) || typeof window.clxtchOpenLink === 'function';
+if (desktopKey) history.replaceState(null,'',location.pathname + '#fleet');
 const $ = (id) => document.getElementById(id);
 const esc = (text = '') => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state = {
@@ -79,6 +82,7 @@ function shell(session) {
   app.replaceChildren($('shell').content.cloneNode(true));
   $('rail-brand').append($('brand').content.cloneNode(true));
   $('build').textContent = 'Version ' + session.version;
+  if (isDesktop) $('host-badge').textContent = 'Windows app';
   void navigate();
 }
 
@@ -97,7 +101,7 @@ function updateRail() {
 
 function status(server) {
   const [label, kind] = server.busy ? [server.busy, 'working']
-    : server.running ? ['Running', 'running']
+    : server.running ? (server.ready ? ['Ready', 'running'] : ['Loading world', 'working'])
     : server.lastError ? ['Needs attention', 'failed']
     : server.installed ? ['Stopped', ''] : ['Setup required', ''];
   return `<span class="status ${kind}"><i class="dot ${kind}" aria-hidden="true"></i>${esc(label)}</span>`;
@@ -125,8 +129,8 @@ function fleet() {
 function updateFleet() {
   const all = state.servers;
   html('fleet-stats', [
-    stat('Total servers', all.length), stat('Running', all.filter(s => s.running).length),
-    stat('Working', all.filter(s => s.busy).length), stat('Needs attention', all.filter(s => s.lastError && !s.busy).length),
+    stat('Total servers', all.length), stat('Ready', all.filter(s => s.ready).length),
+    stat('Working', all.filter(s => s.busy || (s.running && !s.ready)).length), stat('Needs attention', all.filter(s => s.lastError && !s.busy).length),
   ].join(''));
   const term = $('fleet-query').value.trim().toLowerCase();
   const rows = all.filter(server => server.name.toLowerCase().includes(term));
@@ -158,6 +162,7 @@ function serverPage() {
     <label class="check"><input type="checkbox" required> I trust this package and have checked its dedicated server compatibility.</label>
     <div><button class="button primary" type="submit">Install ZIP</button></div></div></fieldset></form></section>`;
   if (route.tab === 'Backups') $('server-tab').innerHTML = '<section class="panel" id="backup-panel"></section>';
+  if (route.tab === 'Activity') $('server-tab').innerHTML = '<section class="panel" id="activity-panel"></section>';
   updateServer();
 }
 
@@ -173,14 +178,14 @@ function power(server) {
 }
 
 function updateServer() {
-  const {server,settings,mods,backups} = state.detail;
+  const {server,settings,mods,backups,activity} = state.detail;
   const offlineOnly = Boolean(server.running || server.busy);
   html('server-head', `<section class="hero"><div><h1>${esc(server.name)}</h1><p>${status(server)} · ${esc(server.mode)} · ${server.maxPlayers} slots</p></div>
     <div class="actions">${power(server)}</div></section>`);
   html('server-error', server.lastError ? `<p class="error-panel">${esc(server.lastError)}</p>` : '');
   if (state.route.tab === 'Overview') {
     html('server-tab', `<section class="cards" aria-label="Server settings overview">${[
-      stat('Game mode', server.mode), stat('Player slots', server.maxPlayers), stat('Save slot', settings.SaveSlot), stat('Installed mods', mods.length),
+      stat('Last autosave', server.lastSave ? formatTime(server.lastSave) : '—'), stat('Online since', server.startedAt ? formatTime(server.startedAt) : '—'), stat('Save slot', settings.SaveSlot), stat('Installed mods', mods.length),
     ].join('')}</section>
     <section class="panel"><div class="panel-head"><div><h2>Connection</h2><p>${settings.LanOnly ? 'Listed on the local network.' : 'Public listing depends on firewall and forwarding.'} These ports use UDP.</p></div></div>
       <div class="join-lines"><div><small>Game</small><strong>${settings.GamePort}</strong></div><div><small>Query</small><strong>${settings.QueryPort}</strong></div>
@@ -188,6 +193,8 @@ function updateServer() {
     <section class="panel"><div class="panel-head"><div><h2>Maintenance</h2><p>Validate the Steam installation or open recent output.</p></div>
       <div class="actions"><a class="button" href="${linkFor(server.id,'console')}">Open console</a>
       ${command('Install or validate', 'install', server.id,{ disabled:offlineOnly })}
+        ${isDesktop ? command('Open server folder','open-data',server.id) : ''}
+        ${server.ready ? command('Back up & restart','backup-restart',server.id,{disabled:!!server.busy,confirm:'Stop the server, back up its saved worlds, then restart it? Connected players will be disconnected.'}) : ''}
       ${server.running ? command('Force stop','force-stop', server.id,{disabled:!!server.busy,danger:true,confirm:'Force stop the game process? Progress since the last autosave can be lost.'}) : ''}</div></div></section>`);
   }
   if (state.route.tab === 'Console') updateLog();
@@ -206,6 +213,14 @@ function updateServer() {
     '<div class="pad muted">No managed mods installed.</div>'}`);
     $('mod-fields').disabled = offlineOnly || !server.loader || !server.installed;
   }
+  if (state.route.tab === 'Activity') {
+    html('activity-panel', `<div class="panel-head"><div><h2>Operation history</h2><p>The latest 60 completed operations are kept across app restarts.</p></div></div>` +
+      (activity.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Operation</th><th scope="col">Result</th><th scope="col">Time</th></tr></thead>
+      <tbody>${activity.slice().reverse().map(item => `<tr><td><strong>${esc(item.operation)}</strong>${item.detail ? `<small>${esc(item.detail)}</small>` : ''}</td>
+      <td><span class="status ${item.outcome === 'Failed' ? 'failed' : 'running'}">${esc(item.outcome)}</span></td>
+      <td><time datetime="${esc(item.at)}">${esc(new Date(item.at).toLocaleString())}</time></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="pad muted">No operations recorded yet.</div>'));
+  }
   if (state.route.tab === 'Backups') {
     html('backup-panel', `<div class="panel-head"><div><h2>World backups</h2><p>Back up and restore saved worlds while the server is stopped.</p></div>
     ${command('Create backup','backup',server.id,{disabled:offlineOnly,primary:true})}</div>` +
@@ -214,6 +229,10 @@ function updateServer() {
       ${command('Restore','restore',server.id,{item:backup.name,disabled:offlineOnly,confirm:'Replace the current saved worlds with this backup? The current saves are backed up first.'})}</div></div>`).join('') +
     (backups.length ? '' : '<div class="pad muted">No backups yet.</div>'));
   }
+}
+
+function formatTime(value) {
+  return new Date(value).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
 }
 
 function formatSize(bytes) {
@@ -238,7 +257,7 @@ function updateLog() {
 }
 
 function settingsPage() {
-  const {settings,owners} = state.detail;
+  const {settings,owners,policy} = state.detail;
   const input = (name,label,min,max) => `<label>${label}<input name="${name}" type="number" value="${settings[name]}" min="${min}" max="${max}" required></label>`;
   const modes = ['Normal','Hard','HardSurvival','Peaceful','Creative','Custom'];
   $('server-tab').innerHTML = `<section class="panel"><div class="panel-head"><div><h2>Game settings</h2><p id="settings-hint"></p></div></div>
@@ -261,7 +280,10 @@ function settingsPage() {
     <div><button class="button primary" type="submit">Save settings</button></div></div></fieldset></form></section>
     <section class="panel"><div class="panel-head"><div><h2>Server owners</h2><p>Add a SteamID64 on each line.</p></div></div>
     <form id="owners-form" class="form"><fieldset id="owners-fields"><div class="form-body"><label>SteamID64 list<textarea name="owners" spellcheck="false">${esc(owners)}</textarea></label>
-    <div><button class="button" type="submit">Save owners</button></div></div></fieldset></form></section>`;
+    <div><button class="button" type="submit">Save owners</button></div></div></fieldset></form></section>
+    <section class="panel"><div class="panel-head"><div><h2>Startup</h2><p>Autostart applies after the game has been installed.</p></div></div>
+      <form id="policy-form" class="form"><label class="check"><input name="autoStart" type="checkbox" ${policy.autoStart ? 'checked' : ''}> Start this server when the manager opens</label>
+      <div><button class="button" type="submit">Save startup settings</button></div></form></section>`;
 }
 
 function catalogPage() {
@@ -370,6 +392,7 @@ async function act(button) {
   const action = button.dataset.action;
   if (action === 'create') { createDialog(); return; }
   if (action === 'close-create') { $('create-dialog').close(); return; }
+  if (action === 'open-data') { await window.clxtchOpenData(button.dataset.server || ''); return; }
   if (action === 'menu') { button.setAttribute('aria-expanded', String($('rail').classList.toggle('open'))); return; }
   if (action === 'signout') { await request('/session',{method:'DELETE'}); signIn(); return; }
   if (action === 'download-log') {
@@ -432,8 +455,8 @@ async function submit(form, button) {
       await request(base+'/mods/upload',{method:'POST',body:upload});
       form.reset();
       notice('Mod import started.');
-    } else if (action === 'settings-form' || action === 'owners-form') {
-      const suffix = action === 'settings-form' ? '/settings' : '/owners';
+    } else if (action === 'settings-form' || action === 'owners-form' || action === 'policy-form') {
+      const suffix = action === 'settings-form' ? '/settings' : action === 'policy-form' ? '/policy' : '/owners';
       await request(base+suffix,{method:'PUT',body:values(form)});
       notice('Changes saved.');
     }
@@ -446,6 +469,12 @@ async function submit(form, button) {
 }
 
 app.addEventListener('click', event => {
+  const source = event.target.closest('a[target="_blank"]');
+  if (source && isDesktop && typeof window.clxtchOpenLink === 'function') {
+    event.preventDefault();
+    void window.clxtchOpenLink(source.href).catch(err => notice(err.message || String(err),true));
+    return;
+  }
   const button = event.target.closest('[data-action]');
   if (button) void act(button).catch(err => notice(err.message,true));
 });
@@ -462,4 +491,7 @@ app.addEventListener('change', event => {
 });
 window.addEventListener('hashchange', () => { void navigate(); });
 setInterval(() => { if (!document.hidden && !pollController) void poll(); }, 2200);
-request('/session').then(shell, signIn);
+const session = desktopKey
+  ? request('/desktop-session',{method:'POST',body:{key:desktopKey}})
+  : request('/session');
+session.then(shell, signIn);

@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.0.1"
+const version = "0.1.2"
 
 var (
 	errBusy    = errors.New("Wait for the current operation to finish.")
@@ -79,15 +79,20 @@ func (s settings) validate() error {
 }
 
 type instance struct {
-	id        string
-	dir       string
-	mu        sync.Mutex
-	jobs      sync.WaitGroup
-	config    settings
-	busy      string
-	lastError string
-	lines     []string
-	process   *gameProcess
+	id           string
+	dir          string
+	mu           sync.Mutex
+	jobs         sync.WaitGroup
+	config       settings
+	busy         string
+	lastError    string
+	lines        []string
+	process      *gameProcess
+	ops          operations
+	startedAt    *time.Time
+	lastSave     *time.Time
+	ready        bool
+	stopExpected bool
 }
 
 func (s *instance) game() string       { return filepath.Join(s.dir, "game") }
@@ -109,18 +114,21 @@ func (s *instance) hasLoader() bool {
 }
 
 type serverView struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Mode       string `json:"mode"`
-	GamePort   int    `json:"gamePort"`
-	QueryPort  int    `json:"queryPort"`
-	BlobPort   int    `json:"blobPort"`
-	MaxPlayers int    `json:"maxPlayers"`
-	Running    bool   `json:"running"`
-	Installed  bool   `json:"installed"`
-	Loader     bool   `json:"loader"`
-	Busy       string `json:"busy"`
-	LastError  string `json:"lastError"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Mode       string     `json:"mode"`
+	GamePort   int        `json:"gamePort"`
+	QueryPort  int        `json:"queryPort"`
+	BlobPort   int        `json:"blobPort"`
+	MaxPlayers int        `json:"maxPlayers"`
+	Running    bool       `json:"running"`
+	Installed  bool       `json:"installed"`
+	Loader     bool       `json:"loader"`
+	Busy       string     `json:"busy"`
+	LastError  string     `json:"lastError"`
+	Ready      bool       `json:"ready"`
+	StartedAt  *time.Time `json:"startedAt"`
+	LastSave   *time.Time `json:"lastSave"`
 }
 
 func (s *instance) view() serverView {
@@ -130,7 +138,7 @@ func (s *instance) view() serverView {
 		ID: s.id, Name: s.config.ServerName, Mode: s.config.GameMode,
 		GamePort: s.config.GamePort, QueryPort: s.config.QueryPort, BlobPort: s.config.BlobSyncPort, MaxPlayers: s.config.MaxPlayers,
 		Running: s.process != nil, Installed: s.installed(), Loader: s.hasLoader(),
-		Busy: s.busy, LastError: s.lastError,
+		Busy: s.busy, LastError: s.lastError, Ready: s.ready, StartedAt: s.startedAt, LastSave: s.lastSave,
 	}
 }
 
@@ -159,6 +167,9 @@ func loadManager(ctx context.Context, root string) (*manager, error) {
 		s := &instance{id: entry.Name(), dir: filepath.Join(directory, entry.Name())}
 		if err := readJSON(s.configPath(), &s.config); err != nil {
 			return nil, fmt.Errorf("read instance %s configuration: %w", s.id, err)
+		}
+		if err := s.loadOperations(); err != nil {
+			return nil, fmt.Errorf("read instance %s operations: %w", s.id, err)
 		}
 		m.servers[s.id] = s
 	}
@@ -355,6 +366,7 @@ func (s *instance) queue(label string, stopped bool, action func() error) error 
 		return errRunning
 	}
 	s.busy, s.lastError = label, ""
+	s.logLocked(label + "…")
 	s.jobs.Add(1)
 	s.mu.Unlock()
 	go func() {
@@ -363,15 +375,27 @@ func (s *instance) queue(label string, stopped bool, action func() error) error 
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.busy = ""
+		status, detail := "Completed", ""
 		if err != nil {
 			s.lastError = err.Error()
 			s.logLocked(err.Error())
+			status, detail = "Failed", err.Error()
+		}
+		if recordErr := s.recordLocked(label, status, detail); recordErr != nil {
+			s.logLocked("Could not store activity: " + recordErr.Error())
 		}
 	}()
 	return nil
 }
 
 func (s *instance) logLocked(line string) {
+	if strings.Contains(line, "Dedicated server loaded.") {
+		s.ready = true
+	}
+	if strings.Contains(line, "Autosave complete.") {
+		now := time.Now().UTC()
+		s.lastSave = &now
+	}
 	if len(line) > 2048 {
 		line = line[:2048]
 	}

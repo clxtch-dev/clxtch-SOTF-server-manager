@@ -171,7 +171,13 @@ func (s *instance) start() error {
 		s.mu.Unlock()
 		return errors.New("The game server is already running.")
 	}
+	config := s.config
+	s.ready = false
+	s.stopExpected = false
 	s.mu.Unlock()
+	if err := checkUDPPorts(config); err != nil {
+		return err
+	}
 	if err := s.ensureOwners(); err != nil {
 		return err
 	}
@@ -197,6 +203,8 @@ func (s *instance) start() error {
 	process := &gameProcess{cmd: cmd, done: make(chan struct{})}
 	s.mu.Lock()
 	s.process = process
+	now := time.Now().UTC()
+	s.startedAt = &now
 	s.logLocked(fmt.Sprintf("Started the game process (PID %d).", cmd.Process.Pid))
 	s.mu.Unlock()
 	go func() {
@@ -207,13 +215,18 @@ func (s *instance) start() error {
 		defer s.mu.Unlock()
 		if err != nil {
 			s.logLocked("Game process exited: " + err.Error())
-			if s.busy != "Stopping" && s.busy != "Restarting" && s.busy != "Force stopping" {
-				s.lastError = "The game process exited unexpectedly. Open Console for details."
-			}
-		} else {
+		}
+		if s.stopExpected {
 			s.logLocked("Game process stopped.")
+		} else {
+			s.lastError = "The game process exited unexpectedly. Open Console for details."
+			if recordErr := s.recordLocked("Game process exited", "Failed", s.lastError); recordErr != nil {
+				s.logLocked(recordErr.Error())
+			}
 		}
 		s.process = nil
+		s.ready = false
+		s.startedAt = nil
 		close(process.done)
 	}()
 	return nil
@@ -222,6 +235,9 @@ func (s *instance) start() error {
 func (s *instance) stop(force bool) error {
 	s.mu.Lock()
 	p := s.process
+	if p != nil {
+		s.stopExpected = true
+	}
 	s.mu.Unlock()
 	if p == nil {
 		return nil
@@ -238,15 +254,25 @@ func (s *instance) stop(force bool) error {
 			return nil
 		default:
 		}
+		s.clearStopIntent(p)
 		return err
 	}
-	timer := time.NewTimer(20 * time.Second)
+	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
 	select {
 	case <-p.done:
 		return nil
 	case <-timer.C:
+		s.clearStopIntent(p)
 		return errors.New("The server did not exit. Wait for autosave and retry, or explicitly force stop.")
+	}
+}
+
+func (s *instance) clearStopIntent(p *gameProcess) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.process == p {
+		s.stopExpected = false
 	}
 }
 

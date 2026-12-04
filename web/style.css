@@ -162,3 +162,5 @@ dialog form { display: grid; gap: 15px; padding: 20px }
   .field-grid.three { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .join-lines { padding: 12px }
 }
+
+.rail-source { color: #d6e7d6; font-weight: 650 }

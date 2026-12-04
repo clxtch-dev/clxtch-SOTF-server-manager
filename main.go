@@ -10,17 +10,22 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
 
+// Set by the Windows desktop build. The separate host binary keeps its console.
+var desktopBuild = "false"
+
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if desktopBuild == "true" {
+			desktopAlert(0, err.Error(), 0x10)
+		} else {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 }
@@ -33,6 +38,12 @@ func run() error {
 	if *showVersion {
 		fmt.Println(version)
 		return nil
+	}
+	desktop := desktopBuild == "true"
+	if desktop {
+		if err := prepareDesktop(); err != nil {
+			return fmt.Errorf("Prepare the Windows game console: %w", err)
+		}
 	}
 	if *directory == "" {
 		base := os.Getenv("LOCALAPPDATA")
@@ -70,38 +81,47 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var desktopKey string
+	if desktop {
+		desktopKey, err = randomHex(32)
+		if err != nil {
+			return err
+		}
+	}
 	host := listener.Addr().String()
 	origin := "http://" + host
-	panel := &panelAPI{manager: manager, host: host, origin: origin, password: pin, session: session}
+	panel := &panelAPI{manager: manager, host: host, origin: origin, password: pin, session: session, desktopKey: desktopKey}
 	server := &http.Server{
 		Handler: panel.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 3 * time.Minute,
 		IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	fmt.Printf("clxtch SOTF Server Manager %s\nDashboard  %s\nPassword   %s\nData       %s\nKeep this window open. Press Ctrl+C to stop the manager and its active servers.\n", version, origin, pin, root)
-	if *open && runtime.GOOS == "windows" {
-		cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", origin)
-		if cmd.Start() == nil {
-			go func() { _ = cmd.Wait() }()
+	var windowErr error
+	if desktop {
+		windowErr = runDesktop(root, origin+"/#desktop="+desktopKey, manager.hasWork)
+	} else {
+		fmt.Printf("clxtch.dev SOTF Server Manager %s\nDashboard  %s\nPassword   %s\nData       %s\nKeep this window open. Press Ctrl+C to stop the manager and its active servers.\n", version, origin, pin, root)
+		manager.startConfigured()
+		if *open {
+			_ = openInBrowser(origin)
+		}
+		select {
+		case <-ctx.Done():
+		case err := <-done:
+			if !errors.Is(err, http.ErrServerClosed) {
+				windowErr = err
+			}
 		}
 	}
-	select {
-	case <-ctx.Done():
-	case err := <-done:
-		if !errors.Is(err, http.ErrServerClosed) {
-			cancel()
-			manager.shutdown()
-			return err
-		}
-	}
+	cancel()
 	timeout, finish := context.WithTimeout(context.Background(), 8*time.Second)
 	defer finish()
 	if err := server.Shutdown(timeout); err != nil {
 		_ = server.Close()
 	}
 	manager.shutdown()
-	return nil
+	return windowErr
 }
 
 func panelPassword(root string) (string, error) {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10231e">
   <meta name="description" content="Local control panel for Sons of the Forest dedicated servers">
-  <title>clxtch · SOTF Server Manager</title>
+  <title>clxtch.dev · SOTF Server Manager</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
@@ -28,12 +28,12 @@
           <a href="#catalog" data-nav="catalog"><span class="nav-icon box-icon" aria-hidden="true"></span>Mod browser</a>
         </nav>
         <div class="rail-list"><div class="rail-label">Instances</div><nav id="instance-nav" aria-label="Instances"></nav></div>
-        <footer><span><strong>Local workstation</strong><small id="build"></small></span><button type="button" class="rail-button" data-action="signout">Sign out</button></footer>
+        <footer><span><a class="rail-source" href="https://github.com/clxtch-dev/clxtch-SOTF-server-manager" target="_blank" rel="noreferrer">Open source on GitHub ↗</a><small id="build"></small></span><button type="button" class="rail-button" data-action="signout">Sign out</button></footer>
       </aside>
       <div class="workspace">
         <header class="topbar">
           <div class="crumb"><button type="button" class="menu" data-action="menu" aria-controls="rail" aria-expanded="false" aria-label="Toggle navigation">☰</button><span id="crumb"></span></div>
-          <div class="top-actions"><span class="local"><i></i> Local panel</span><button type="button" class="button primary" data-action="create">New server</button></div>
+          <div class="top-actions"><span class="local"><i></i><span id="host-badge">Local panel</span></span><button type="button" class="button primary" data-action="create">New server</button></div>
         </header>
         <main id="main" tabindex="-1"><p class="loading">Loading workspace…</p></main>
         <div id="message" class="toast" role="status" hidden></div>

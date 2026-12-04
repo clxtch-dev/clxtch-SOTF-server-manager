@@ -27,6 +27,7 @@ type panelAPI struct {
 	host, origin, password, session string
 	authMu                          sync.Mutex
 	lastFailure                     time.Time
+	desktopKey                      string
 }
 
 func (p *panelAPI) routes() http.Handler {
@@ -36,6 +37,7 @@ func (p *panelAPI) routes() http.Handler {
 	router.HandleFunc("GET /app.js", p.asset("app.js", "text/javascript; charset=utf-8"))
 	router.HandleFunc("GET /mark.svg", p.asset("mark.svg", "image/svg+xml"))
 	router.HandleFunc("POST /api/session", p.login)
+	router.HandleFunc("POST /api/desktop-session", p.desktopSession)
 	router.HandleFunc("GET /api/session", p.auth(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"version": version, "loaderVersion": loaderVersion})
 	}))
@@ -49,6 +51,7 @@ func (p *panelAPI) routes() http.Handler {
 	router.HandleFunc("GET /api/servers/{id}", p.withServer(p.details))
 	router.HandleFunc("PUT /api/servers/{id}/settings", p.withServer(p.update))
 	router.HandleFunc("PUT /api/servers/{id}/owners", p.withServer(p.saveOwners))
+	router.HandleFunc("PUT /api/servers/{id}/policy", p.withServer(p.savePolicy))
 	router.HandleFunc("POST /api/servers/{id}/actions/{action}", p.withServer(p.action))
 	router.HandleFunc("POST /api/servers/{id}/mods/{mod}", p.withServer(p.addMod))
 	router.HandleFunc("DELETE /api/servers/{id}/mods/{mod}", p.withServer(p.removeMod))
@@ -125,6 +128,27 @@ func (p *panelAPI) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, errors.New("The password is incorrect. Check the manager window."))
 		return
 	}
+	p.setSession(w)
+}
+
+func (p *panelAPI) desktopSession(w http.ResponseWriter, r *http.Request) {
+	var data struct{ Key string }
+	if err := requestJSON(w, r, &data); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	p.authMu.Lock()
+	defer p.authMu.Unlock()
+	if p.desktopKey == "" || subtle.ConstantTimeCompare([]byte(data.Key), []byte(p.desktopKey)) != 1 {
+		fail(w, 401, errors.New("The desktop session expired. Reopen the app or use the manager password."))
+		return
+	}
+	p.desktopKey = ""
+	p.manager.startConfigured()
+	p.setSession(w)
+}
+
+func (p *panelAPI) setSession(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: p.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	reply(w, 200, map[string]any{"version": version, "loaderVersion": loaderVersion})
 }
@@ -184,6 +208,7 @@ func (p *panelAPI) create(w http.ResponseWriter, r *http.Request) {
 func (p *panelAPI) details(w http.ResponseWriter, r *http.Request, s *instance) {
 	s.mu.Lock()
 	config, lines := s.config, append([]string{}, s.lines...)
+	policy, activity := s.ops.Policy, append([]activityEntry{}, s.ops.Activity...)
 	s.mu.Unlock()
 	owners, err := s.owners()
 	if err != nil {
@@ -200,7 +225,7 @@ func (p *panelAPI) details(w http.ResponseWriter, r *http.Request, s *instance) 
 		fail(w, 500, err)
 		return
 	}
-	reply(w, 200, map[string]any{"server": s.view(), "settings": config, "owners": owners, "lines": lines, "mods": mods, "backups": backups})
+	reply(w, 200, map[string]any{"server": s.view(), "settings": config, "owners": owners, "lines": lines, "mods": mods, "backups": backups, "policy": policy, "activity": activity})
 }
 
 func (p *panelAPI) update(w http.ResponseWriter, r *http.Request, s *instance) {
@@ -219,6 +244,15 @@ func (p *panelAPI) saveOwners(w http.ResponseWriter, r *http.Request, s *instanc
 		return
 	}
 	result(w, s.updateOwners(owners.Owners), 204)
+}
+
+func (p *panelAPI) savePolicy(w http.ResponseWriter, r *http.Request, s *instance) {
+	var policy launchPolicy
+	if err := requestJSON(w, r, &policy); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	result(w, s.changePolicy(policy), 204)
 }
 
 func (p *panelAPI) action(w http.ResponseWriter, r *http.Request, s *instance) {
@@ -244,8 +278,9 @@ func (p *panelAPI) action(w http.ResponseWriter, r *http.Request, s *instance) {
 			}
 			return s.start()
 		}},
-		"loader": {"Installing RedLoader", true, func() error { return p.manager.installLoader(s) }},
-		"backup": {"Creating backup", true, s.backup},
+		"backup-restart": {"Backing up and restarting", false, func() error { return p.manager.restartWithBackup(s) }},
+		"loader":         {"Installing RedLoader", true, func() error { return p.manager.installLoader(s) }},
+		"backup":         {"Creating backup", true, s.backup},
 	}
 	action, exists := actions[r.PathValue("action")]
 	if !exists {
